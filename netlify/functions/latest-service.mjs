@@ -1,6 +1,6 @@
 const CHANNEL_ID = "UCB6chkiLb0LJebqn5b_tViA";
-const FALLBACK_ID = "WELtFH_vkyc";
-let lastGood = { videoId: FALLBACK_ID, startedAt: "2026-11-22T17:08:15+00:00" };
+const FALLBACK_ID = "FOesQVZc5b0";
+let lastGood = { videoId: FALLBACK_ID, startedAt: "2026-11-29T16:59:17+00:00" };
 let checkedAt = 0;
 export function completedService(html, id, now = Date.now()) {
   const raw = html.match(/"liveBroadcastDetails"\s*:\s*(\{[^}]+\})/);
