@@ -1,61 +1,127 @@
 (() => {
-  const host = document.getElementById('live-player-host');
   const poster = document.getElementById('live-poster');
+  const host = document.getElementById('live-player-host');
   const status = document.getElementById('live-status');
-  if (!host || !poster || !status) return;
-  const welcome = status.textContent;
+  const liveLink = document.getElementById('live-youtube-link');
+  const replay = document.getElementById('latest-service-video');
+  const replayLink = document.getElementById('latest-service-link');
+  const channelLive = liveLink.href;
+  const standby = status.textContent;
+  const videoIdPattern = /^[A-Za-z0-9_-]{11}$/;
+  const watchUrl = id => 'https://www.youtube.com/watch?v=' + id;
+  const embedUrl = id => 'https://www.youtube.com/embed/' + id;
   let player;
-  let available = false;
-  let generation = 0;
-  function showPoster() {
-    available = false;
-    host.style.visibility = 'hidden';
-    host.setAttribute('aria-hidden', 'true');
+  let playerApi;
+  let liveId = null;
+  let failedId = null;
+  let checking = false;
+  let replayUpdated = false;
+  let playerTimeout;
+
+  function showStandby(message, id = null) {
+    liveId = null;
+    clearTimeout(playerTimeout);
+    host.hidden = true;
     poster.hidden = false;
-    status.textContent = welcome;
-  }
-  function showVideo() {
-    available = true;
-    poster.hidden = true;
-    host.style.visibility = 'visible';
-    host.removeAttribute('aria-hidden');
-    status.textContent = 'Our live broadcast is ready. Press play to worship with us.';
-  }
-  function checkStream() {
-    if (document.hidden || available || !window.YT?.Player) return;
-    const current = ++generation;
     if (player) player.destroy();
-    const frame = document.createElement('iframe');
-    frame.id = 'live-youtube-player';
-    frame.title = 'New Dimension Church of Northeast live worship';
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
-    frame.allowFullscreen = true;
-    frame.src = 'https://www.youtube.com/embed/live_stream?channel=UCB6chkiLb0LJebqn5b_tViA&enablejsapi=1&playsinline=1&origin=' + encodeURIComponent(location.origin);
-    host.replaceChildren(frame);
-    player = new YT.Player(frame.id, {
-      events: {
-        onReady(event) {
-          if (current === generation && event.target.getPlayerState() === 5) showVideo();
-        },
-        onStateChange(event) {
-          if (current !== generation) return;
-          if ([1, 2, 5].includes(event.data)) showVideo();
-          else if (event.data === 0) showPoster();
-        },
-        onError() { if (current === generation) showPoster(); }
-      }
+    player = null;
+    host.replaceChildren();
+    poster.href = liveLink.href = id ? watchUrl(id) : channelLive;
+    if (status.textContent !== message) status.textContent = message;
+  }
+
+  function loadPlayerApi() {
+    if (window.YT?.Player) return Promise.resolve(window.YT);
+    if (playerApi) return playerApi;
+    playerApi = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      const fail = () => {
+        clearTimeout(timeout);
+        script.remove();
+        playerApi = null;
+        reject(new Error('YouTube player unavailable'));
+      };
+      const timeout = setTimeout(fail, 8000);
+      window.onYouTubeIframeAPIReady = () => {
+        clearTimeout(timeout);
+        resolve(window.YT);
+      };
+      script.onerror = fail;
+      script.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(script);
     });
+    return playerApi;
   }
-  // Keep the graphic unless YouTube reports that its live player is ready.
-  // Retry while offline, but never reload a broadcast a visitor is watching.
-  window.onYouTubeIframeAPIReady = checkStream;
-  if (window.YT?.Player) checkStream();
-  else {
-    const script = document.createElement('script');
-    script.src = 'https://www.youtube.com/iframe_api';
-    document.head.appendChild(script);
+
+  async function showLive(id) {
+    showStandby('The live broadcast is starting. You can also open it on YouTube.', id);
+    liveId = id;
+    const unavailable = () => {
+      if (liveId !== id) return;
+      failedId = id;
+      showStandby('The broadcast is live, but the player couldn’t load here. Open it on YouTube to watch.', id);
+    };
+    try {
+      const api = await loadPlayerApi();
+      if (liveId !== id) return;
+      const frame = document.createElement('iframe');
+      frame.title = 'New Dimension Church of Northeast live worship';
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+      frame.allowFullscreen = true;
+      frame.src = embedUrl(id) + '?enablejsapi=1&playsinline=1&origin=' + encodeURIComponent(location.origin);
+      host.replaceChildren(frame);
+      playerTimeout = setTimeout(unavailable, 10000);
+      player = new api.Player(frame, {
+        events: {
+          onReady() {
+            if (liveId !== id) return;
+            clearTimeout(playerTimeout);
+            poster.hidden = true;
+            host.hidden = false;
+            status.textContent = 'We’re live! Press play to worship with us.';
+          },
+          onStateChange(event) {
+            if (liveId === id && event.data === api.PlayerState.ENDED) {
+              failedId = id;
+              showStandby(standby);
+            }
+          },
+          onError: unavailable
+        }
+      });
+    } catch {
+      unavailable();
+    }
   }
-  setInterval(checkStream, 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkStream(); });
+
+  async function checkStream() {
+    if (document.hidden || checking) return;
+    checking = true;
+    try {
+      const response = await fetch('/.netlify/functions/latest-service', { signal: AbortSignal.timeout(8000) });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!replayUpdated && videoIdPattern.test(data.videoId)) {
+        replayUpdated = true;
+        replayLink.href = watchUrl(data.videoId);
+        const src = embedUrl(data.videoId);
+        if (replay.getAttribute('src') !== src) replay.src = src;
+      }
+      if (videoIdPattern.test(data.liveVideoId)) {
+        if (data.liveVideoId !== liveId && data.liveVideoId !== failedId) await showLive(data.liveVideoId);
+      } else {
+        failedId = null;
+        showStandby(standby);
+      }
+    } catch {
+      return;
+    } finally {
+      checking = false;
+    }
+  }
+
+  checkStream();
+  setInterval(checkStream, 30000);
+  document.addEventListener('visibilitychange', checkStream);
 })();

@@ -4,7 +4,7 @@ NEW DIMENSION CHURCH OF NORTHEAST — WEBSITE PACKAGE
 2. Keep all HTML files, style.css and assets/ together at the ZIP root.
 3. Preview the Netlify URL before pointing NDNortheast.org at it.
 4. The opening worship video and photos are carried over from the earlier approved website package.
-5. Livestream: YouTube and Facebook links work as outbound links. The in-page player is a designed placeholder until the official YouTube channel ID or persistent embed information is verified. Do not claim an automatic livestream embed is active.
+5. Watch Live: Use the Git-backed Netlify deploy so it includes the latest-service function. The page checks the church’s YouTube Live tab for active broadcasts and recent replays. It keeps direct YouTube and Facebook links available if detection or embedded playback fails. To verify embedded playback, test the page during a public service with embedding enabled on YouTube.
 6. PayPal: the supplied token-based PayPal link may expire. Replace with a permanent PayPal donation button URL and test before launch.
 7. Salvation: response currently uses church email; replace with a dedicated salvation response form when supplied.
 8. New Member Manual: deliberately NOT included in this public package. Do not upload it into public assets. Distribute securely only after church membership confirmation.

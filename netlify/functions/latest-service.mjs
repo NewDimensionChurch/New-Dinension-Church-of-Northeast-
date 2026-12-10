@@ -1,40 +1,59 @@
-const CHANNEL_ID = "UCB6chkiLb0LJebqn5b_tViA";
-const FALLBACK_ID = "FOesQVZc5b0";
-let lastGood = { videoId: FALLBACK_ID, startedAt: "2026-11-29T16:59:17+00:00" };
-let checkedAt = 0;
-export function completedService(html, id, now = Date.now()) {
-  const raw = html.match(/"liveBroadcastDetails"\s*:\s*(\{[^}]+\})/);
-  if (!raw || !html.includes('"channelId":"' + CHANNEL_ID + '"')) return null;
-  const live = JSON.parse(raw[1]);
-  const start = Date.parse(live.startTimestamp);
-  const end = Date.parse(live.endTimestamp);
-  if (live.isLiveNow !== false || !Number.isFinite(start) || !Number.isFinite(end) || end > now || end - start < 20 * 60 * 1000) return null;
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(new Date(start));
-  const day = parts.find(p => p.type === "weekday")?.value;
-  const hour = Number(parts.find(p => p.type === "hour")?.value);
-  if (!((day === "Sun" && hour >= 11 && hour <= 15) || (day === "Wed" && hour >= 17 && hour <= 22))) return null;
-  if (/"isPrivate"\s*:\s*true/.test(html) || /"playableInEmbed"\s*:\s*false/.test(html)) return null;
-  return { videoId: id, startedAt: live.startTimestamp };
+const STREAMS_URL = 'https://www.youtube.com/@newdimensionne/streams?hl=en';
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+
+function durationSeconds(label) {
+  if (!/^\d+(?::\d{2}){1,2}$/.test(label)) return 0;
+  return label.split(':').reduce((total, part) => total * 60 + Number(part), 0);
 }
-async function getText(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(6000) });
-  if (!response.ok) throw new Error("YouTube unavailable");
-  return response.text();
-}
-export default async () => {
-  if (Date.now() - checkedAt > 300000) {
-    try {
-      const xml = await getText('https://www.youtube.com/feeds/videos.xml?channel_id=' + CHANNEL_ID);
-      const ids = [...new Set([...xml.matchAll(/<yt:videoId>([A-Za-z0-9_-]{11})<\/yt:videoId>/g)].map(m => m[1]))].slice(0, 15);
-      const results = await Promise.allSettled(ids.map(async id => completedService(await getText('https://www.youtube.com/watch?v=' + id), id)));
-      const candidates = results.filter(r => r.status === "fulfilled" && r.value).map(r => r.value);
-      candidates.push(lastGood);
-      candidates.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-      lastGood = candidates[0];
-      checkedAt = Date.now();
-    } catch {
-      // Keep a known recording when YouTube is temporarily unavailable.
+
+export function readStreams(html) {
+  const match = html.match(/\bytInitialData\s*=\s*(\{.*?\});\s*<\/script>/s);
+  const tabs = match && JSON.parse(match[1]).contents?.twoColumnBrowseResultsRenderer?.tabs;
+  const entries = tabs?.find(({ tabRenderer }) => tabRenderer?.selected && tabRenderer.title === 'Live')
+    ?.tabRenderer.content?.richGridRenderer?.contents;
+  if (!Array.isArray(entries)) throw new Error('YouTube broadcasts unavailable');
+
+  let liveVideoId = null;
+  let videoId = null;
+  for (const entry of entries) {
+    const item = entry.richItemRenderer?.content;
+    const lockup = item?.lockupViewModel;
+    const classic = item?.videoRenderer;
+    const id = lockup?.contentId ?? classic?.videoId;
+    if (!VIDEO_ID.test(id) || (lockup && lockup.contentType !== 'LOCKUP_CONTENT_TYPE_VIDEO')) continue;
+
+    const badges = lockup?.contentImage?.thumbnailViewModel?.overlays?.flatMap(
+      overlay => overlay.thumbnailBottomOverlayViewModel?.badges ?? []
+    ).map(badge => badge.thumbnailBadgeViewModel) ?? [];
+    const classicOverlays = classic?.thumbnailOverlays?.map(overlay => overlay.thumbnailOverlayTimeStatusRenderer) ?? [];
+    if (badges.some(badge => badge?.badgeStyle === 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE') ||
+        classicOverlays.some(overlay => overlay?.style === 'LIVE') ||
+        classic?.badges?.some(badge => badge.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_LIVE_NOW')) {
+      liveVideoId ??= id;
+      continue;
     }
+
+    const metadata = lockup?.metadata?.lockupMetadataViewModel?.metadata?.contentMetadataViewModel?.metadataRows;
+    const streamed = metadata?.some(row => row.metadataParts?.some(part => part.text?.content?.startsWith('Streamed '))) ||
+      classic?.publishedTimeText?.simpleText?.startsWith('Streamed ');
+    const durations = badges.map(badge => badge?.text ?? '');
+    durations.push(classic?.lengthText?.simpleText ?? '');
+    if (streamed && durations.some(label => durationSeconds(label) >= 20 * 60)) videoId ??= id;
   }
-  return new Response(JSON.stringify(lastGood), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } });
+
+  return { liveVideoId, videoId };
+}
+
+export default async () => {
+  try {
+    const upstream = await fetch(STREAMS_URL, { signal: AbortSignal.timeout(6000), headers: { 'Accept-Language': 'en-US' } });
+    if (!upstream.ok) throw new Error('YouTube broadcasts unavailable');
+    return Response.json(readStreams(await upstream.text()), {
+      headers: { 'Cache-Control': 'public, max-age=15', 'Netlify-CDN-Cache-Control': 'public, s-maxage=30' }
+    });
+  } catch {
+    return Response.json({ error: 'YouTube broadcasts unavailable' }, {
+      status: 503, headers: { 'Cache-Control': 'no-store' }
+    });
+  }
 };
