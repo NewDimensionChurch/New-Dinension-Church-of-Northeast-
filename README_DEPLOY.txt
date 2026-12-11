@@ -16,5 +16,7 @@ UPDATE: Dedicated leadership.html page added. Leadership names moved off Ministr
 11. Volunteer page uses a prefilled email (mailto), not a hosted form. It requires the visitor to send the email; consider replacing with Tally once a volunteer form URL is available.
 12. Leadership photos have NOT been added; use real photos with permission.
 
+13. Special events: Copy an event article inside #calendarSpecials in calendar.html. Give the article a new, stable ID and give its h3 a unique ID that matches aria-labelledby. Update the title, visible Eastern Time, and the time element's datetime with the matching offset (-05:00 EST or -04:00 EDT). Update the location, optional details, and optional registration link, keeping their data-event attributes. If an end time is confirmed, add a second <time data-event-end datetime="..."> with its own offset; otherwise leave it out. Keep the download link markup as-is. The calendar automatically adds the card, gold day marker, and .ics download for the selected month.
+
 Google review buttons link to the church Google Maps listing, not the old website.
 ADMIN NOTE: A secure two-user CMS dashboard is NOT installed. This static ZIP cannot securely manage users or publish content. Connect a Git-backed CMS and invite two separate admins before advertising an admin login.
