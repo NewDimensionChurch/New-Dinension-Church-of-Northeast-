@@ -100,6 +100,78 @@ function recurringEvents(weekday, day, days) {
   return events;
 }
 
+// Use Eastern civil dates and UTC calendar arithmetic, not 24-hour durations.
+const upcomingDateLabel = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric',
+});
+const upcomingDayLabel = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric',
+});
+let upcomingRenderedDate = null;
+
+function civilDate({ year, month, day }) {
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+function cloneUpcomingSpecial(event) {
+  // Clone the already-configured download and any registration links.
+  // Keep all original IDs and fragment targets on the monthly cards.
+  const card = event.card.cloneNode(true);
+  card.hidden = false;
+  card.removeAttribute('id');
+  card.removeAttribute('tabindex');
+  card.removeAttribute('aria-labelledby');
+  card.setAttribute('aria-label', event.name);
+  for (const element of card.querySelectorAll('[id]')) element.removeAttribute('id');
+  return card;
+}
+
+function renderUpcoming(now = new Date()) {
+  const section = document.getElementById('upcomingEvents');
+  if (!section) return;
+  const first = civilDate(dateParts(now));
+  if (upcomingRenderedDate === first.getTime()) return;
+
+  const last = new Date(first);
+  last.setUTCDate(last.getUTCDate() + 6);
+  document.getElementById('upcomingRange').textContent =
+    `${upcomingDateLabel.format(first)} – ${upcomingDateLabel.format(last)}`;
+
+  const specials = specialEvents.filter(event => {
+    const day = civilDate(event);
+    return day >= first && day <= last;
+  });
+  document.getElementById('upcomingSpecials').replaceChildren(...specials.map(cloneUpcomingSpecial));
+  document.getElementById('upcomingEmpty').hidden = specials.length !== 0;
+
+  const regular = document.createDocumentFragment();
+  for (let offset = 0; offset < 7; offset++) {
+    const date = new Date(first);
+    date.setUTCDate(date.getUTCDate() + offset);
+    const days = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+    const events = recurringEvents(date.getUTCDay(), date.getUTCDate(), days);
+    if (!events.length) continue;
+
+    const group = document.createElement('div');
+    group.className = 'upcoming-regular-day';
+    const heading = document.createElement('h4');
+    heading.textContent = upcomingDayLabel.format(date);
+    const list = document.createElement('ul');
+    for (const event of events) {
+      const item = document.createElement('li');
+      item.textContent = event;
+      list.append(item);
+    }
+    group.append(heading, list);
+    regular.append(group);
+  }
+  const hasRegular = regular.childNodes.length > 0;
+  document.getElementById('upcomingRegularGrid').replaceChildren(regular);
+  document.getElementById('upcomingRegular').hidden = !hasRegular;
+  section.hidden = false;
+  upcomingRenderedDate = first.getTime();
+}
+
 function specialEventLink(event) {
   const link = document.createElement('a');
   link.className = 'calendar-event calendar-event-special';
@@ -163,3 +235,10 @@ function moveMonth(offset) {
 document.getElementById('prevMonth').addEventListener('click', () => moveMonth(-1));
 document.getElementById('nextMonth').addEventListener('click', () => moveMonth(1));
 render();
+renderUpcoming();
+// Refresh the seven-day window when the Eastern date changes, without
+// disturbing the selected month or rebuilding the cards during interaction.
+window.setInterval(renderUpcoming, 60_000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) renderUpcoming();
+});
