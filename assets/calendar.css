@@ -41,3 +41,58 @@
   .calendar-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .calendar-controls h2 { grid-area: 1 / 1 / 2 / -1; }
 }
+
+/* Rolling upcoming-events section; the monthly calendar remains independent. */
+.upcoming-events {
+  margin-top: 36px;
+  margin-bottom: 0;
+  max-width: 1130px;
+  width: calc(100% - 40px);
+  padding: clamp(20px, 3.5vw, 38px);
+  border: 1px solid #d9ad59;
+  border-radius: 16px;
+  background: var(--dark);
+  color: #fff;
+  box-shadow: 0 8px 28px #3d0b231c;
+}
+.upcoming-events[hidden], .upcoming-empty[hidden], .upcoming-regular[hidden] { display: none; }
+.upcoming-heading { margin-bottom: 20px; }
+.upcoming-heading h2 {
+  margin: 0 0 5px;
+  color: #f4d38a;
+  font: normal clamp(32px, 4.2vw, 48px)/1.15 Georgia, serif;
+}
+.upcoming-heading p { margin: 0; color: #f8e8ce; font-size: 15px; }
+.upcoming-specials { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.upcoming-specials:empty { display: none; }
+.upcoming-specials .calendar-special {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: clamp(17px, 2vw, 24px);
+  background: #fff8e8;
+  border-width: 1px;
+  border-top: 4px solid #d9ad59;
+}
+.upcoming-specials .calendar-special:only-child { grid-column: 1 / -1; }
+.upcoming-specials .calendar-special .badge { align-self: flex-start; margin-bottom: 12px; }
+.upcoming-specials .calendar-special h3 { font-size: clamp(24px, 2.5vw, 32px); line-height: 1.18; }
+.upcoming-specials .calendar-special-time { color: var(--wine); }
+.upcoming-specials .calendar-special-actions { margin-top: auto; padding-top: 12px; }
+.upcoming-specials .calendar-download { font-size: 14px; padding: 9px 15px; max-width: 100%; }
+.upcoming-empty { margin: 0; color: #fff4db; }
+.upcoming-regular { border-top: 1px solid #d9ad5977; margin-top: 22px; padding-top: 18px; }
+.upcoming-regular h3 { color: #f4d38a; font: normal 23px Georgia, serif; margin: 0 0 12px; }
+.upcoming-regular-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+.upcoming-regular-day h4 { margin: 0 0 5px; font-size: 15px; color: #f6dda9; }
+.upcoming-regular-day ul { margin: 0; padding-left: 18px; font-size: 14px; }
+.upcoming-events + .container { padding-top: 46px; }
+@media (max-width: 650px) {
+  .upcoming-events { width: calc(100% - 28px); margin-top: 22px; padding: 17px; }
+  .upcoming-heading p { font-size: 14px; }
+  .upcoming-specials, .upcoming-regular-grid { grid-template-columns: 1fr; }
+  .upcoming-specials .calendar-special-actions .btn { padding: 10px 12px; }
+  .upcoming-regular-grid { gap: 14px; }
+  .upcoming-events + .container { padding-top: 36px; }
+}
