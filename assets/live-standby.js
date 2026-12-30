@@ -15,7 +15,11 @@
   let player;
   let playerApi;
   let liveId = null;
-  let failedId = null;
+  // A temporary player error is not proof the broadcast has ended.
+  let endedId = null;
+  let retry = null;
+  let liveAttempt = 0;
+  const retryDelay = failures => Math.min(30000 * 2 ** Math.min(failures - 1, 4), 300000);
   let checking = false;
   // Track the newest recording separately from the one in the embedded player.
   let embeddedReplayId = new URL(replay.src).pathname.split('/').pop();
@@ -29,6 +33,7 @@
 
   function showStandby(message, id = null) {
     liveId = null;
+    liveAttempt++; // Invalidate callbacks before destroying an old player.
     clearTimeout(playerTimeout);
     host.hidden = true;
     poster.hidden = false;
@@ -150,14 +155,17 @@
   async function showLive(id) {
     showStandby('The live broadcast is starting. You can also open it on YouTube.', id);
     liveId = id;
+    const attempt = liveAttempt;
+    const isCurrent = () => liveId === id && liveAttempt === attempt;
     const unavailable = () => {
-      if (liveId !== id) return;
-      failedId = id;
-      showStandby('The broadcast is live, but the player couldn’t load here. Open it on YouTube to watch.', id);
+      if (!isCurrent()) return;
+      const failures = retry?.id === id ? retry.failures + 1 : 1;
+      retry = { id, failures, at: Date.now() + retryDelay(failures) };
+      showStandby('The broadcast is live, but the player couldn’t load here. Open it on YouTube to watch while we retry.', id);
     };
     try {
       const api = await loadPlayerApi();
-      if (liveId !== id) return;
+      if (!isCurrent()) return;
       const frame = document.createElement('iframe');
       frame.title = 'New Dimension Church of Northeast live worship';
       frame.referrerPolicy = 'strict-origin-when-cross-origin';
@@ -166,24 +174,31 @@
       frame.src = embedUrl(id) + '?enablejsapi=1&playsinline=1&origin=' + encodeURIComponent(location.origin);
       host.replaceChildren(frame);
       playerTimeout = setTimeout(unavailable, 10000);
-      player = new api.Player(frame, {
+      const created = new api.Player(frame, {
         events: {
           onReady() {
-            if (liveId !== id) return;
+            if (!isCurrent()) return;
             clearTimeout(playerTimeout);
             poster.hidden = true;
             host.hidden = false;
             status.textContent = 'We’re live! Press play to worship with us.';
           },
           onStateChange(event) {
-            if (liveId === id && event.data === api.PlayerState.ENDED) {
-              failedId = id;
+            if (!isCurrent()) return;
+            if (event.data === api.PlayerState.ENDED) {
+              endedId = id;
+              retry = null;
               showStandby(standby);
+            } else if (event.data === api.PlayerState.PLAYING) {
+              // Actual playback confirms recovery; a mere ready event does not.
+              retry = null;
             }
           },
           onError: unavailable
         }
       });
+      if (isCurrent()) player = created;
+      else created.destroy();
     } catch {
       unavailable();
     }
@@ -199,9 +214,16 @@
       // The service endpoint should never list the active broadcast as a replay.
       if (isVideoId(data.videoId) && data.videoId !== data.liveVideoId) updateReplay(data.videoId);
       if (isVideoId(data.liveVideoId)) {
-        if (data.liveVideoId !== liveId && data.liveVideoId !== failedId) await showLive(data.liveVideoId);
+        const id = data.liveVideoId;
+        // A different broadcast should not inherit the previous one's backoff.
+        if (retry && retry.id !== id) retry = null;
+        if (endedId !== id) endedId = null;
+        if (id !== liveId && id !== endedId && (!retry || Date.now() >= retry.at)) {
+          await showLive(id);
+        }
       } else if (data.liveVideoId === null) {
-        failedId = null;
+        retry = null;
+        endedId = null;
         showStandby(standby);
       }
     } catch {
